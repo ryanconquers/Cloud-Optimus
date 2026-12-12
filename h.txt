@@ -1,0 +1,127 @@
+ALGORITHM UARIH(V, M)
+// V: array of VM sizes, M: number of physical machines
+// Returns: Assignment array A, Makespan, Energy, Score
+
+// Phase 1: Graham Baseline (Greedy LPT)
+n = length(V)
+indices = [0,1,2,...,n-1]
+sort indices in descending order of V[indices]
+loads = [0,0,...,0] (size M)
+A = [-1,-1,...,-1] (size n)
+
+for each idx in indices:
+    vm = indices[idx]
+    bestPM = argmin(loads)
+    A[vm] = bestPM
+    loads[bestPM] = loads[bestPM] + V[vm]
+
+// Phase 2: Tabu Search (Paper 2 - Koubaa)
+tabuList = empty map
+bestA = copy(A)
+bestLoads = copy(loads)
+bestScore = calculateScore(bestLoads)
+
+for iter = 1 to 100:
+    neighbor = copy(bestA)
+    vm1 = random(0, n-1)
+    vm2 = random(0, n-1)
+    swap(neighbor[vm1], neighbor[vm2])
+    
+    neighborLoads = [0,0,...,0] (size M)
+    for i = 0 to n-1:
+        neighborLoads[neighbor[i]] = neighborLoads[neighbor[i]] + V[i]
+    
+    neighborScore = calculateScore(neighborLoads)
+    
+    if neighbor not in tabuList and neighborScore < bestScore:
+        bestA = neighbor
+        bestLoads = neighborLoads
+        bestScore = neighborScore
+        tabuList[neighbor] = iter + 8
+
+A = bestA
+loads = bestLoads
+
+// Phase 3: Aggressive Consolidation (Paper 3 - Usmania)
+// Step 3a: Pack small VMs into PMs with large VMs
+sortedVMs = list of (V[i], i) for i=0 to n-1
+sort sortedVMs by size ascending
+
+for each (size, vmIdx) in sortedVMs:
+    if size > 30: continue
+    currentPM = A[vmIdx]
+    for pm = 0 to M-1:
+        if pm != currentPM and loads[pm] + size <= 100:
+            loads[currentPM] = loads[currentPM] - size
+            loads[pm] = loads[pm] + size
+            A[vmIdx] = pm
+            break
+
+// Step 3b: Merge underutilized PMs (load < 20)
+repeat:
+    changed = false
+    lowPMs = []
+    for i = 0 to M-1:
+        if loads[i] > 0 and loads[i] < 20:
+            lowPMs.append(i)
+    
+    if length(lowPMs) <= 1: break
+    
+    source = lowPMs[0]
+    target = lowPMs[1]
+    
+    for i = 0 to n-1:
+        if A[i] == source:
+            if loads[target] + V[i] <= 100:
+                loads[source] = loads[source] - V[i]
+                loads[target] = loads[target] + V[i]
+                A[i] = target
+                changed = true
+until changed == false
+
+// Phase 4: Genetic Algorithm (Comparison)
+popSize = 30
+generations = 50
+population = 2D array [popSize][n] with random PM assignments
+
+for gen = 1 to generations:
+    for each individual in population:
+        indLoads = [0,0,...,0] (size M)
+        for j = 0 to n-1:
+            indLoads[individual[j]] = indLoads[individual[j]] + V[j]
+        fitness[individual] = max(indLoads)
+    
+    sort population by fitness (ascending)
+    newPop = first 15 individuals
+    
+    while length(newPop) < popSize:
+        p1 = random(0, 14)
+        p2 = random(0, 14)
+        child = copy(newPop[p1])
+        point = random(0, n-1)
+        for i = point to n-1:
+            child[i] = newPop[p2][i]
+        if random(0,100) < 10:
+            child[random(0,n-1)] = random(0, M-1)
+        newPop.append(child)
+    
+    population = newPop
+
+geneticA = population[0]
+geneticLoads = [0,0,...,0] (size M)
+for i = 0 to n-1:
+    geneticLoads[geneticA[i]] = geneticLoads[geneticA[i]] + V[i]
+geneticScore = calculateScore(geneticLoads)
+
+// Phase 5: Ensemble Selection
+hybridScore = calculateScore(loads)
+if geneticScore < hybridScore:
+    A = geneticA
+    loads = geneticLoads
+
+// Phase 6: Output Results
+makespan = max(loads)
+energy = calculateEnergy(loads)
+score = calculateScore(loads)
+
+return A, makespan, energy, score

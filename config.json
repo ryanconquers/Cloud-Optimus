@@ -1,0 +1,15 @@
+{
+  "num_vms": 15,
+  "num_pms": 4,
+  "vm_sizes": "",
+  "ga_pop_size": 30,
+  "ga_generations": 50,
+  "ga_mutation_rate": 0.1,
+  "algorithms": [
+    "graham",
+    "galeshapley",
+    "kk",
+    "genetic",
+    "bnb"
+  ]
+}
