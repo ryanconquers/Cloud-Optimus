@@ -46,13 +46,30 @@ vector<int> getPMLoads(const vector<int>& assignment, const vector<int>& vmSizes
     return loads;
 }
 
+// Helper: read one number from the config text, or use the fallback if it is missing
+double readNumber(const string& config, const string& key, double fallback) {
+    size_t pos = config.find("\"" + key + "\"");
+    if (pos == string::npos) return fallback;
+    pos = config.find(":", pos);
+    return pos == string::npos ? fallback : atof(config.substr(pos + 1).c_str());
+}
+
+// Helper: was this algorithm chosen in the dashboard? With no list, all of them run.
+bool isChosen(const string& config, const string& id) {
+    size_t start = config.find("\"algorithms\"");
+    if (start == string::npos) return true;
+    size_t end = config.find("]", start);
+    size_t pos = config.find("\"" + id + "\"", start);
+    return pos != string::npos && pos < end;
+}
+
 template<typename AlgoFunc>
 void runAndRecord(ofstream& out, string name, string desc,
                   string complexity, string paper, string paperRef, string paperConcept,
                   AlgoFunc func,
                   VMPlacementProblem& problem,
                   const vector<int>& vmSizes, int numPMs,
-                  bool isLast, bool optimal) {
+                  bool isFirst, bool optimal) {
 
     clock_t start = clock();
     vector<int> assignment = func(problem);
@@ -62,6 +79,7 @@ void runAndRecord(ofstream& out, string name, string desc,
     long long timeMicro = (end - start) * 1000000 / CLOCKS_PER_SEC;
     vector<int> pmLoads = getPMLoads(assignment, vmSizes, numPMs);
 
+    if (!isFirst) out << ",\n";
     out << "    {\n";
     out << "      \"name\": \"" << name << "\",\n";
     out << "      \"description\": \"" << desc << "\",\n";
@@ -78,7 +96,7 @@ void runAndRecord(ofstream& out, string name, string desc,
         if (i < numPMs - 1) out << ", ";
     }
     out << "]\n";
-    out << "    }" << (isLast ? "" : ",") << "\n";
+    out << "    }";
 
     cout << "  " << name << " - Makespan: " << makespan
          << ", Time: " << timeMicro << " us" << endl;
@@ -92,10 +110,10 @@ int main() {
     int num_vms = 15;
     int num_pms = 4;
     string vm_sizes_str = "";
+    string configContent;
 
     ifstream configFile("config.json");
     if (configFile.is_open()) {
-        string configContent;
         string line;
         while (getline(configFile, line)) {
             configContent += line;
@@ -129,6 +147,11 @@ int main() {
         }
     }
 
+    int gaPopulation = (int)readNumber(configContent, "ga_pop_size", 30);
+    int gaGenerations = (int)readNumber(configContent, "ga_generations", 50);
+    double gaMutationRate = readNumber(configContent, "ga_mutation_rate", 0.1);
+    bool isFirst = true;
+
     vector<int> vmSizes = parseVMSizes(vm_sizes_str, num_vms);
     VMPlacementProblem problem(vmSizes, num_pms);
 
@@ -161,58 +184,74 @@ int main() {
     out << "  },\n";
     out << "  \"results\": [\n";
 
-    runAndRecord(out,
-        "Graham List Scheduling",
-        "Greedy LPT — assigns largest VMs first to the least loaded PM. Provably ≤ 4/3 optimal.",
-        "O(n log n)",
-        "beloglazov", "Beloglazov et al.",
-        "Workload consolidation & active server reduction via greedy bin-packing.",
-        [](VMPlacementProblem& p) { return GrahamListScheduling::schedule(p); },
-        problem, vmSizes, num_pms, false, false);
+    if (isChosen(configContent, "graham")) {
+        runAndRecord(out,
+            "Graham List Scheduling",
+            "Greedy LPT — assigns largest VMs first to the least loaded PM. Provably ≤ 4/3 optimal.",
+            "O(n log n)",
+            "beloglazov", "Beloglazov et al.",
+            "Workload consolidation & active server reduction via greedy bin-packing.",
+            [](VMPlacementProblem& p) { return GrahamListScheduling::schedule(p); },
+            problem, vmSizes, num_pms, isFirst, false);
+        isFirst = false;
+    }
 
-    runAndRecord(out,
-        "Gale-Shapley Matching",
-        "Stable bipartite matching — VMs and PMs express preferences; stable assignment emerges.",
-        "O(n^2)",
-        "ferdaus", "Ferdaus et al.",
-        "Network-aware co-placement via preference-based stable matching.",
-        [](VMPlacementProblem& p) { return GaleShapleyVMPlacement::schedule(p); },
-        problem, vmSizes, num_pms, false, false);
+    if (isChosen(configContent, "galeshapley")) {
+        runAndRecord(out,
+            "Gale-Shapley Matching",
+            "Stable bipartite matching — VMs and PMs express preferences; stable assignment emerges.",
+            "O(n^2)",
+            "ferdaus", "Ferdaus et al.",
+            "Network-aware co-placement via preference-based stable matching.",
+            [](VMPlacementProblem& p) { return GaleShapleyVMPlacement::schedule(p); },
+            problem, vmSizes, num_pms, isFirst, false);
+        isFirst = false;
+    }
 
-    runAndRecord(out,
-        "Karmarkar-Karp",
-        "Number-partitioning differencing heuristic — repeatedly merges the two heaviest bins.",
-        "O(n log n)",
-        "usmani", "Usmani & Singh",
-        "Intelligent VM migration and workload-driven consolidation to avoid overload.",
-        [](VMPlacementProblem& p) { return KarmarkarKarp::schedule(p); },
-        problem, vmSizes, num_pms, false, false);
+    if (isChosen(configContent, "kk")) {
+        runAndRecord(out,
+            "Karmarkar-Karp",
+            "Number-partitioning differencing heuristic — repeatedly merges the two heaviest bins.",
+            "O(n log n)",
+            "usmani", "Usmani & Singh",
+            "Intelligent VM migration and workload-driven consolidation to avoid overload.",
+            [](VMPlacementProblem& p) { return KarmarkarKarp::schedule(p); },
+            problem, vmSizes, num_pms, isFirst, false);
+        isFirst = false;
+    }
 
-    runAndRecord(out,
-        "Genetic Algorithm",
-        "Evolutionary with crossover and mutation, elitism.",
-        "O(g*n*p)",
-        "koubaa", "Koubàa et al.",
-        "Neighbourhood exploration akin to Tabu search; idle PM avoidance via fitness pressure.",
-        [](VMPlacementProblem& p) {
-            GeneticAlgorithm ga(30, 0.1, 50);
-            return ga.solve(p);
-        },
-        problem, vmSizes, num_pms, false, false);
+    if (isChosen(configContent, "genetic")) {
+        runAndRecord(out,
+            "Genetic Algorithm",
+            "Evolutionary with crossover and mutation, elitism.",
+            "O(g*n*p)",
+            "koubaa", "Koubàa et al.",
+            "Neighbourhood exploration akin to Tabu search; idle PM avoidance via fitness pressure.",
+            [&](VMPlacementProblem& p) {
+                GeneticAlgorithm ga(gaPopulation, gaMutationRate, gaGenerations);
+                return ga.solve(p);
+            },
+            problem, vmSizes, num_pms, isFirst, false);
+        isFirst = false;
+    }
 
-    cout << "  Branch & Bound (Optimal Solver) running..." << endl;
-    runAndRecord(out,
-        "Branch & Bound",
-        "Exact optimal solver — exhaustive backtracking with aggressive pruning and symmetry breaking.",
-        "O(n!)",
-        "lopezpires", "Lopez Pires & Baran",
-        "Multi-objective optimisation; provides the optimal anchor for efficiency metrics.",
-        [](VMPlacementProblem& p) {
-            BranchAndBound solver;
-            return solver.solve(p);
-        },
-        problem, vmSizes, num_pms, true, true);
+    if (isChosen(configContent, "bnb")) {
+        cout << "  Branch & Bound (Optimal Solver) running..." << endl;
+        runAndRecord(out,
+            "Branch & Bound",
+            "Exact optimal solver — exhaustive backtracking with aggressive pruning and symmetry breaking.",
+            "O(n!)",
+            "lopezpires", "Lopez Pires & Baran",
+            "Multi-objective optimisation; provides the optimal anchor for efficiency metrics.",
+            [](VMPlacementProblem& p) {
+                BranchAndBound solver;
+                return solver.solve(p);
+            },
+            problem, vmSizes, num_pms, isFirst, true);
+        isFirst = false;
+    }
 
+    out << "\n";
     out << "  ]\n";
     out << "}\n";
     out.close();
