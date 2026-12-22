@@ -86,7 +86,7 @@ The dashboard presents comparative visualisations of:
 
 - Makespan comparison
 - Algorithm execution time
-- Scheduling efficiency relative to the exact solution
+- How far each algorithm is above the best result
 - Physical-machine load distribution
 
 ---
@@ -147,7 +147,7 @@ Cloud Optimus uses a lightweight three-layer architecture.
 | Backend server | Python |
 | HTTP handling | Python `http.server` |
 | Dashboard | HTML, CSS, JavaScript |
-| Visualisation | Chart.js |
+| Visualisation | HTML and CSS |
 | Configuration | JSON |
 | Compilation | GCC / G++ |
 
@@ -275,9 +275,9 @@ Example:
 | `ga_pop_size` | Configured Genetic Algorithm population size |
 | `ga_generations` | Configured Genetic Algorithm generations |
 | `ga_mutation_rate` | Configured mutation rate |
-| `algorithms` | Algorithm selection metadata |
+| `algorithms` | Which algorithms to run: `graham`, `galeshapley`, `kk`, `genetic`, `bnb` |
 
-**Implementation note:** The current C++ runner executes all five algorithms in `main.cpp` and uses hardcoded Genetic Algorithm parameters. The dashboard sends the algorithm selection and GA configuration fields, but these are not yet dynamically applied by the C++ runner.
+**Implementation note:** The C++ runner reads all of these fields. It runs only the algorithms in the `algorithms` list, or all five if the list is missing.
 
 ---
 
@@ -340,8 +340,6 @@ The broader research direction is to investigate how different optimisation stra
 Potential extensions include:
 
 - Integrating the hybrid optimiser into the primary execution pipeline.
-- Making dashboard algorithm selection dynamically control execution.
-- Applying configurable GA parameters directly to the C++ engine.
 - Introducing heterogeneous physical-machine capacities.
 - Developing more realistic energy and power-consumption models.
 - Incorporating migration costs and operational constraints.
